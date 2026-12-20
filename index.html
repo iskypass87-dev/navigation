@@ -38,6 +38,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 #tbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#222}
 #tleg{font-size:12px;color:var(--mut);margin:6px 0 10px}
 #map{width:100%;height:170px;background:#070a0f;border:1px solid var(--line);border-radius:12px;display:block}
+#btnNav{display:block;margin-top:12px;text-align:center;background:var(--grn);color:#000;font-weight:800;font-size:20px;border-radius:12px;padding:16px;text-decoration:none}
 #meta{font-size:12px;color:var(--mut);margin-top:10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
 #btnRef{background:var(--blu);color:#fff;border-radius:10px;padding:10px 16px;font-weight:700}
 #err{display:none;background:#3a1512;border:1px solid #7a2a24;color:#ffb4ac;border-radius:12px;padding:12px;font-size:14px;line-height:1.45;white-space:pre-line}
@@ -74,6 +75,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
     <div id="tbar"></div>
     <div id="tleg"></div>
     <svg id="map" viewBox="0 0 320 170" preserveAspectRatio="xMidYMid meet"></svg>
+    <a id="btnNav" href="#">TMAP으로 안내 시작</a>
     <div id="meta"><span id="cMeta"></span><button id="btnRef">새로고침</button></div>
   </section>
 </div>
@@ -161,23 +163,23 @@ function getPos(){return new Promise(function(res,rej){
 
 /* ---------- TMAP ---------- */
 var BASE='https://apis.openapi.sk.com';
-function tmapFetch(path,opt){
+function tmapFetch(path,opt,label){
   opt=opt||{};opt.headers=opt.headers||{};opt.headers.appKey=cfg.key;opt.headers.Accept='application/json';
-  return fetch(BASE+path,opt).then(function(r){
+  return fetch(BASE+path,opt).catch(function(){throw new Error('['+label+'] TMAP 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요. (브라우저 보안 정책으로 막혔을 수도 있습니다)')}).then(function(r){
     if(r.ok)return r.json();
     return r.text().then(function(t){
       var msg='TMAP 서버 오류 ('+r.status+')';
-      if(r.status===401||r.status===403)msg='앱 키가 올바르지 않거나 「경로안내」 상품 신청이 안 되어 있습니다. (설정에서 확인)';
+      if(r.status===401||r.status===403)msg='앱 키가 올바르지 않거나, 이 단계에 필요한 상품이 앱에 신청되어 있지 않습니다.';
       else if(r.status===429)msg='오늘 무료 호출 한도(일 1,000건)를 넘었습니다.';
       else if(r.status===400)msg='요청이 거부되었습니다. 주소/좌표를 확인하세요.';
-      var e=new Error(msg+(t?'\n'+t.slice(0,120):''));throw e;});});}
+      var e=new Error('['+label+'] '+msg+'\n(HTTP '+r.status+(t?' · '+t.replace(/\s+/g,' ').slice(0,200):'')+')');throw e;});});}
 
 function geocode(d){
   var ck='geo:'+d.addr,c=load(ck,null);
   if(c&&c.lat&&c.lon)return Promise.resolve(c);
   if(cfg.key==='demo')return Promise.resolve({lat:d.demo[0],lon:d.demo[1]});
   var q='/tmap/geo/fullAddrGeo?version=1&format=json&coordType=WGS84GEO&addressFlag=F00&page=1&count=1&fullAddr='+encodeURIComponent(d.addr);
-  return tmapFetch(q).then(function(j){
+  return tmapFetch(q,null,'주소→좌표 변환 · 지오코딩 상품').then(function(j){
     var co=j&&j.coordinateInfo&&j.coordinateInfo.coordinate&&j.coordinateInfo.coordinate[0];
     if(!co)throw new Error('주소를 찾지 못했습니다: '+d.addr);
     var pairs=[[co.newLat,co.newLon],[co.lat,co.lon],[co.centerLat,co.centerLon]],p=null;
@@ -200,7 +202,7 @@ function route(a,b){
   if(cfg.key==='demo')return Promise.resolve(demoRoute(a,b));
   var body={startX:a.lon,startY:a.lat,endX:b.lon,endY:b.lat,reqCoordType:'WGS84GEO',resCoordType:'WGS84GEO',
     searchOption:String(cfg.opt),trafficInfo:'Y'};
-  return tmapFetch('/tmap/routes?version=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+  return tmapFetch('/tmap/routes?version=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},'경로 탐색 · 자동차 경로안내 상품');}
 
 /* ---------- render ---------- */
 var CC={1:['원활','#3cff3c'],2:['서행','#ffd400'],3:['지체','#ff8a00'],4:['정체','#ff3b30'],0:['정보없음','#7d8798']};
@@ -220,6 +222,7 @@ function render(j,o,d){
   $('cFuelSub').textContent=lit.toFixed(1)+'L · '+cfg.price.toLocaleString('ko-KR')+'원/L';
   drawTraffic(f,m);drawMap(f,o,{lat:d._lat,lon:d._lon});
   $('cMeta').textContent=hhmm(new Date())+' 기준 · 실시간 교통 반영'+(cfg.auto?' · '+(cfg.auto/60)+'분마다 갱신':'');
+  $('btnNav').setAttribute('href','tmap://route?goalx='+d._lon+'&goaly='+d._lat+'&goalname='+encodeURIComponent(d.name+' '+d.sub));
   $('card').hidden=false;}
 
 function drawTraffic(f,total){
